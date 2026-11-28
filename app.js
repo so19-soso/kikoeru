@@ -3,6 +3,8 @@ import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/1
 import { getFirestore, collection, doc, getDoc, setDoc, deleteDoc, addDoc, onSnapshot, query, where, serverTimestamp, Timestamp }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig, iceServers } from "./firebase-config.js";
+import { initializeAppCheck, ReCaptchaV3Provider }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check.js";
 
 const MAX = 4, DAY = 864e5, COLORS = ["a1", "a2", "a3", "a4"];
 const $ = s => document.querySelector(s);
@@ -42,7 +44,10 @@ const sub = (c, id) => doc(db, "rooms", roomId, c, id);
 async function prepare() {
   show("#pre"); $("#name").value = localStorage.getItem("name") || "";
   try {
-    const app = initializeApp(firebaseConfig); auth = getAuth(app); db = getFirestore(app);
+    const app = initializeApp(firebaseConfig);initializeAppCheck(app, {
+  provider: new ReCaptchaV3Provider("6LfZIjYuAAAAAMvkPX-o4Nc54dXhumEjl7vmWjmG"),
+  isTokenAutoRefreshEnabled: true
+}); auth = getAuth(app); db = getFirestore(app);
     await signInAnonymously(auth); me = auth.currentUser.uid;
     room = (await getDoc(doc(db, "rooms", roomId))).data() || null;
   } catch (e) { $("#enter").disabled = true; return $("#preMsg").textContent = "サーバーに接続できません。Firebaseの設定を確認してください。"; }
