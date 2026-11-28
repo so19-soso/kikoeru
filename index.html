@@ -50,6 +50,7 @@
   <p class="muted">入室するとマイクの使用許可を求められます。</p>
   <label for="name">表示名</label>
   <input id="name" maxlength="20" placeholder="例：田中" autocomplete="nickname">
+  <button class="btn" id="devBtn" type="button">マイク・スピーカーの設定</button>
   <div id="newOpts" class="hide">
     <label for="newPw">パスワード（任意）</label>
     <input id="newPw" type="password" maxlength="40" autocomplete="new-password">
@@ -82,9 +83,21 @@
     <button class="btn" id="share">画面共有</button>
     <button class="btn" id="wbBtn">ホワイトボード</button>
     <button class="btn" id="chatBtn">チャット</button>
+    <button class="btn" id="devBtn2">音声設定</button>
     <button class="btn danger" id="leave">退出</button>
   </div>
 </main>
+
+<dialog id="dev"><form method="dialog" class="devbox">
+  <h2>音声の設定</h2>
+  <label for="micSel">マイク</label><select id="micSel"></select>
+  <div class="lvl"><i id="lvl"></i></div><p class="muted">話すと、バーが動きます。</p>
+  <div id="spkRow"><label for="spkSel">スピーカー（出力先）</label><select id="spkSel"></select>
+    <p><button type="button" class="btn" id="spkTest">テスト音を鳴らす</button></p></div>
+  <p id="spkNote" class="muted hide">お使いのブラウザは、スピーカーの変更に対応していません（Chrome・Edge で使えます）。端末側の設定で切り替えてください。</p>
+  <p id="devMsg" class="err" role="alert"></p>
+  <button class="btn primary">閉じる</button>
+</form></dialog>
 
 <footer>
   <a href="terms.html">利用規約</a><a href="privacy.html">プライバシーポリシー</a><span>© Kikoeru</span>

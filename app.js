@@ -28,6 +28,66 @@ const fail = (e, s) => { show("#pre"); $("#preMsg").textContent = explain(e) + (
 let db, auth, me, room, local, name, ph = "", stage = "";
 const sub = (c, id) => doc(db, "rooms", roomId, c, id);
 
+// ---- 音声デバイスの設定（マイク・スピーカー）----
+const audios = new Set(); let sendMic = null, preview = null, lvStop = null;
+const canSink = "setSinkId" in HTMLMediaElement.prototype;
+const getMic = id => navigator.mediaDevices.getUserMedia({ audio: { deviceId: id ? { exact: id } : undefined, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+  .catch(e => { if (id && e.name === "OverconstrainedError") { localStorage.removeItem("micId"); return getMic(""); } throw e; });
+const applySink = () => { const id = localStorage.getItem("spkId") || ""; if (canSink) audios.forEach(a => a.setSinkId(id).catch(() => { })); };
+async function changeMic(id) {
+  const s = await getMic(id), t = s.getAudioTracks()[0];
+  t.onended = () => local && changeMic("").catch(() => { });
+  if (local) {
+    t.enabled = local.getAudioTracks()[0].enabled;
+    local.getTracks().forEach(x => { x.onended = null; x.stop(); });
+    local = s; sendMic?.(t);
+  } else { preview?.getTracks().forEach(x => x.stop()); preview = s; }
+  startLevel(s);
+}
+async function fillDevices() {
+  const list = await navigator.mediaDevices.enumerateDevices(), s = local || preview;
+  const fillSel = (sel, kind, selected, label) => sel.replaceChildren(...list.filter(d => d.kind === kind)
+    .map((d, i) => new Option(d.label || `${label} ${i + 1}`, d.deviceId, false, d.deviceId === selected)));
+  fillSel($("#micSel"), "audioinput", s?.getAudioTracks()[0]?.getSettings().deviceId, "マイク");
+  fillSel($("#spkSel"), "audiooutput", localStorage.getItem("spkId") || "default", "スピーカー");
+}
+function startLevel(stream) {
+  lvStop?.();
+  const ctx = new AudioContext(), an = ctx.createAnalyser(); an.fftSize = 256;
+  ctx.createMediaStreamSource(stream).connect(an);
+  const buf = new Uint8Array(an.fftSize); let on = true;
+  (function tick() {
+    if (!on) return;
+    an.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128));
+    $("#lvl").style.width = Math.min(100, m * 2.2) + "%"; requestAnimationFrame(tick);
+  })();
+  lvStop = () => { on = false; ctx.close(); lvStop = null; };
+}
+async function openDev() {
+  $("#devMsg").textContent = "";
+  $("#spkRow").classList.toggle("hide", !canSink); $("#spkNote").classList.toggle("hide", canSink);
+  try { if (!local && !preview) preview = await getMic(localStorage.getItem("micId") || ""); }
+  catch (e) { $("#devMsg").textContent = explain(e); }
+  await fillDevices();
+  const s = local || preview; if (s) startLevel(s);
+  $("#dev").showModal();
+}
+$("#devBtn").onclick = $("#devBtn2").onclick = openDev;
+$("#micSel").onchange = async e => {
+  localStorage.setItem("micId", e.target.value);
+  try { await changeMic(e.target.value); } catch (err) { $("#devMsg").textContent = explain(err); }
+};
+$("#spkSel").onchange = e => { localStorage.setItem("spkId", e.target.value); applySink(); };
+$("#spkTest").onclick = async () => {
+  const ctx = new AudioContext(), o = ctx.createOscillator(), g = ctx.createGain(), d = ctx.createMediaStreamDestination();
+  o.frequency.value = 660; g.gain.value = 0.2; o.connect(g); g.connect(d);
+  const a = new Audio(); a.srcObject = d.stream;
+  try { await a.setSinkId(localStorage.getItem("spkId") || ""); } catch { }
+  await a.play(); o.start(); setTimeout(() => { o.stop(); ctx.close(); a.pause(); }, 700);
+};
+$("#dev").onclose = () => { lvStop?.(); preview?.getTracks().forEach(x => x.stop()); preview = null; };
+navigator.mediaDevices?.addEventListener?.("devicechange", () => $("#dev").open && fillDevices());
+
 addEventListener("hashchange", () => location.reload());
 $("#start").onclick = () => { const id = newId(); sessionStorage.setItem("new", id); location.hash = id; };
 $("#joinForm").onsubmit = e => {
@@ -68,7 +128,7 @@ async function prepare() {
     $("#preMsg").textContent = "";
     try {
       name = $("#name").value.trim().slice(0, 20) || "ゲスト"; localStorage.setItem("name", name);
-      local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      local = await getMic(localStorage.getItem("micId") || "");
       const pass = isNew ? $("#newPw").value : $("#pw").value;
       ph = pass ? await sha(roomId + ":" + pass) : "";
       if (isNew) {
@@ -121,9 +181,10 @@ async function start() {
   }
   function meter(id, stream) {
     const an = ac.createAnalyser(); an.fftSize = 256; ac.createMediaStreamSource(stream).connect(an);
-    const buf = new Uint8Array(an.fftSize), el = document.getElementById("t-" + id);
+    const buf = new Uint8Array(an.fftSize), el = document.getElementById("t-" + id), tok = {};
+    if (el) el._m = tok;
     (function tick() {
-      if (!document.body.contains(el)) return;
+      if (!document.body.contains(el) || el._m !== tok) return;
       an.getByteTimeDomainData(buf);
       let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128));
       el.classList.toggle("speak", m > 14); requestAnimationFrame(tick);
@@ -135,7 +196,7 @@ async function start() {
     if (peers.has(id)) return peers.get(id);
     const pc = new RTCPeerConnection({ iceServers });
     const p = { pc, pend: [], ss: [], making: false, polite: me > id, audio: new Audio(), dc: pc.createDataChannel("k", { negotiated: true, id: 0 }) };
-    p.audio.autoplay = true; document.body.appendChild(p.audio);
+    p.audio.autoplay = true; document.body.appendChild(p.audio); audios.add(p.audio); applySink();
     peers.set(id, p); count();
     const el = tile(id, names.get(id) || "参加者");
     p.dc.onopen = () => { wbHist.forEach(s => p.dc.send(JSON.stringify(s))); if (screen) p.dc.send(JSON.stringify({ k: "ss", on: 1 })); };
@@ -162,7 +223,7 @@ async function start() {
   }
   function drop(id) {
     const p = peers.get(id); if (!p) return;
-    clearTimeout(p.timer); p.pc.close(); p.audio.remove(); peers.delete(id);
+    clearTimeout(p.timer); p.pc.close(); p.audio.remove(); audios.delete(p.audio); peers.delete(id);
     document.getElementById("t-" + id)?.remove(); count();
   }
   const flush = async p => { for (const c of p.pend.splice(0)) await p.pc.addIceCandidate(c).catch(() => { }); };
@@ -224,6 +285,8 @@ async function start() {
 
   // ---- 基本操作 ----
   tile(me, name + "（あなた）"); count(); meter(me, local);
+  local.getAudioTracks()[0].onended = () => changeMic("").catch(() => { });
+  sendMic = t => { peers.forEach(p => p.pc.getSenders().find(s => s.track && s.track.kind === "audio")?.replaceTrack(t)); meter(me, local); };
   $("#copy").onclick = () => navigator.clipboard.writeText(location.href).then(() => toast("招待URLをコピーしました"));
   $("#mute").onclick = () => { const t = local.getAudioTracks()[0]; t.enabled = !t.enabled; $("#mute").textContent = t.enabled ? "ミュートにする" : "ミュートを解除"; };
   $("#chatBtn").onclick = () => $("#chat").classList.toggle("hide");
