@@ -23,9 +23,9 @@ const explain = e =>
   e.message === "full" ? "このルームは満員です（最大4人）。" :
   e.message === "denied" ? "ホストに参加を断られました。" :
   e.code === "permission-denied" ? "パスワードが違うか、入室が許可されていません。" : "接続できませんでした：" + (e.message || e);
-const fail = e => { show("#pre"); $("#preMsg").textContent = explain(e); };
+const fail = (e, s) => { show("#pre"); $("#preMsg").textContent = explain(e) + (s ? ` [${s}で拒否: ${e.code || e.message}]` : ""); };
 
-let db, auth, me, room, local, name, ph = "";
+let db, auth, me, room, local, name, ph = "", stage = "";
 const sub = (c, id) => doc(db, "rooms", roomId, c, id);
 
 addEventListener("hashchange", () => location.reload());
@@ -73,13 +73,13 @@ async function prepare() {
       ph = pass ? await sha(roomId + ":" + pass) : "";
       if (isNew) {
         room = { owner: me, pw: !!pass, approval: $("#newApr").checked, exp: exp(DAY) };
-        await setDoc(doc(db, "rooms", roomId), room);
-        if (pass) await setDoc(sub("private", "pw"), { ph, exp: exp(DAY) });
+        stage = "ルーム作成"; await setDoc(doc(db, "rooms", roomId), room);
+        stage = "パスワード保存"; if (pass) await setDoc(sub("private", "pw"), { ph, exp: exp(DAY) });
         sessionStorage.removeItem("new");
       }
-      if (room.approval && room.owner !== me) await waitApproval();
+      stage = "承認待ち"; if (room.approval && room.owner !== me) await waitApproval();
       await start();
-    } catch (e) { local?.getTracks().forEach(t => t.stop()); fail(e); }
+    } catch (e) { console.error("入室エラー:", stage, e); local?.getTracks().forEach(t => t.stop()); fail(e, stage); }
   };
 }
 
@@ -99,7 +99,7 @@ function waitApproval() {
 async function start() {
   const peersCol = collection(db, "rooms", roomId, "peers"), sigCol = collection(db, "rooms", roomId, "signals");
   const myDoc = doc(peersCol, me), mine = () => ({ name, ph, t: serverTimestamp(), exp: exp(6e5) });
-  await setDoc(myDoc, mine());                       // パスワード・承認はルールで検証される
+  stage = "参加者登録"; await setDoc(myDoc, mine());                       // パスワード・承認はルールで検証される
   show("#room");
   const peers = new Map(), names = new Map(); let docs = [], screen = null;
   const ac = new (window.AudioContext || window.webkitAudioContext)();
