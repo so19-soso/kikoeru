@@ -3,8 +3,6 @@ import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/1
 import { getFirestore, collection, doc, getDoc, setDoc, deleteDoc, addDoc, onSnapshot, query, where, serverTimestamp, Timestamp }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig, iceServers } from "./firebase-config.js";
-import { initializeAppCheck, ReCaptchaV3Provider }
-  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check.js";
 
 const MAX = 4, DAY = 864e5, COLORS = ["a1", "a2", "a3", "a4"];
 const $ = s => document.querySelector(s);
@@ -44,13 +42,23 @@ const sub = (c, id) => doc(db, "rooms", roomId, c, id);
 async function prepare() {
   show("#pre"); $("#name").value = localStorage.getItem("name") || "";
   try {
-    const app = initializeApp(firebaseConfig);initializeAppCheck(app, {
-  provider: new ReCaptchaV3Provider("6LfZIjYuAAAAAMvkPX-o4Nc54dXhumEjl7vmWjmG"),
-  isTokenAutoRefreshEnabled: true
-}); auth = getAuth(app); db = getFirestore(app);
+    const app = initializeApp(firebaseConfig); auth = getAuth(app); db = getFirestore(app);
     await signInAnonymously(auth); me = auth.currentUser.uid;
     room = (await getDoc(doc(db, "rooms", roomId))).data() || null;
-  } catch (e) { $("#enter").disabled = true; return $("#preMsg").textContent = "サーバーに接続できません。Firebaseの設定を確認してください。"; }
+  } catch (e) {
+    console.error("Firebase接続エラー:", e);
+    $("#enter").disabled = true;
+    const hint = {
+      "auth/operation-not-allowed": "（Authenticationで「匿名」が有効になっていません）",
+      "auth/unauthorized-domain": "（承認済みドメインにこのサイトのドメインがありません）",
+      "auth/api-key-not-valid.-please-pass-a-valid-api-key.": "（firebase-config.js のapiKeyが正しくありません）",
+      "auth/invalid-api-key": "（firebase-config.js のapiKeyが正しくありません）",
+      "permission-denied": "（Firestoreのルールが公開されていません）",
+      "unavailable": "（Firestoreが作成されていないか、ネットワークに接続できません）",
+      "failed-precondition": "（Firestoreが作成されていないか、設定が不完全です）"
+    }[e.code] || "";
+    return $("#preMsg").textContent = `サーバーに接続できません ${hint} [${e.code || e.message}]`;
+  }
   const isNew = !room && sessionStorage.getItem("new") === roomId;
   if (!room && !isNew) { $("#enter").disabled = true; return $("#preMsg").textContent = "このルームは存在しないか、すでに終了しています。"; }
   $("#newOpts").classList.toggle("hide", !isNew);
