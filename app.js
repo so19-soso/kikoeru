@@ -25,6 +25,9 @@ const explain = e =>
   e.code === "permission-denied" ? "パスワードが違うか、入室が許可されていません。" : "接続できませんでした：" + (e.message || e);
 const fail = e => { show("#pre"); $("#preMsg").textContent = explain(e); };
 
+let db, auth, me, room, local, name, ph = "";
+const sub = (c, id) => doc(db, "rooms", roomId, c, id);
+
 addEventListener("hashchange", () => location.reload());
 $("#start").onclick = () => { const id = newId(); sessionStorage.setItem("new", id); location.hash = id; };
 $("#joinForm").onsubmit = e => {
@@ -36,8 +39,6 @@ if (!roomId) show("#landing");
 else if (!ID_RE.test(roomId)) location.hash = "";
 else prepare();
 
-let db, auth, me, room, local, name, ph = "";
-const sub = (c, id) => doc(db, "rooms", roomId, c, id);
 
 async function prepare() {
   show("#pre"); $("#name").value = localStorage.getItem("name") || "";
